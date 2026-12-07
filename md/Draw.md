@@ -2,7 +2,7 @@
 
 # Draw | Adobe Illustrator Scripts
 
-[![GitHub stars](https://img.shields.io/github/stars/creold/illustrator-scripts.svg)](https://github.com/creold/illustrator-scripts) [![GitHub forks](https://img.shields.io/github/forks/creold/illustrator-scripts.svg)](https://github.com/creold/illustrator-scripts/forks) ![Downloads](https://img.shields.io/badge/Downloads-240k-27CF7D.svg) [![Telegram](https://img.shields.io/badge/Telegram%20Channel-%40aiscripts-0088CC.svg)](https://t.me/aiscripts) [![Youtube](https://img.shields.io/badge/Youtube-%40SergOsokinArt-FF0000.svg)](https://www.youtube.com/c/SergOsokinArt/videos)
+[![GitHub stars](https://img.shields.io/github/stars/creold/illustrator-scripts.svg)](https://github.com/creold/illustrator-scripts) [![GitHub forks](https://img.shields.io/github/forks/creold/illustrator-scripts.svg)](https://github.com/creold/illustrator-scripts/forks) ![Downloads](https://img.shields.io/badge/Downloads-246k-27CF7D.svg) [![Telegram](https://img.shields.io/badge/Telegram%20Channel-%40aiscripts-0088CC.svg)](https://t.me/aiscripts) [![Youtube](https://img.shields.io/badge/Youtube-%40SergOsokinArt-FF0000.svg)](https://www.youtube.com/c/SergOsokinArt/videos)
 
 [Back to homepage](../README.md)
 
@@ -17,7 +17,8 @@
 * [DrawPolyline](https://github.com/creold/illustrator-scripts/blob/master/md/Draw.md#drawpolyline) `v0.2 — upd, 21.07.2026`
 * [DrawRectanglesByArtboards](https://github.com/creold/illustrator-scripts/blob/master/md/Draw.md#drawrectanglesbyartboards) `v0.4.1 — upd, 17.11.2026`
 * [NumeratesPoints](https://github.com/creold/illustrator-scripts/blob/master/md/Draw.md#numeratespoints) `v0.3.3 — upd, 22.12.2022`
-* [RandomScribble](https://github.com/creold/illustrator-scripts/blob/master/md/Draw.md#randomscribble) `v0.2 — upd, 20.11.2026`
+* [RandomScribble](https://github.com/creold/illustrator-scripts/blob/master/md/Draw.md#randomscribble) `v0.3 — upd, 07.12.2026`
+* [RectanglesToStrokedLines](https://github.com/creold/illustrator-scripts/blob/master/md/Draw.md#rectanglestostrokedlines) `v0.1 — new, 25.11.2026`
 * [TriangleMaker](https://github.com/creold/illustrator-scripts/blob/master/md/Draw.md#trianglemaker) `v0.2 — new, 31.03.2025`
 
 ## DrawPathBySelectedPoints
@@ -84,6 +85,13 @@ Numerates selected points and marks them with colored circles.
 Creates random paths with a specified number of points. These can be random straight lines from 2 points or complex shapes that imitate scribbles. The points do not go beyond the bounds of the active artboard. If many shapes are first selected in the document, the script will generate individual paths with points into their bounding box.
 
 ![RandomScribble](https://i.ibb.co/kg2q44Dm/Random-Scribble.gif)
+
+## RectanglesToStrokedLines
+[![Direct](https://img.shields.io/badge/Direct%20Link-RectanglesToStrokedLines.jsx-FF6900.svg)](https://link.aiscripts.ru/rect2sl) [![Download](https://img.shields.io/badge/Download%20All-Zip%20archive-0088CC.svg)](https://bit.ly/2M0j95N)
+
+Converts selected rectangular paths into two-point stroked lines with a stroke weight equal to the shorter side. Preserves color, name, opacity, blend mode, and overprint. In the script code, `CFG` lets you adjust tolerances for imperfect rectangles (`ANGLE_TOLERANCE`, `SQUARE_TOLERANCE`, `STRAIGHT_TOLERANCE`, `MIN_SIDE_LENGTH`), source removal (`REMOVE_SOURCE`), and log output (`SHOW_LOG`).
+
+![RectanglesToStrokedLines](https://i.ibb.co/rKf7Xvsd/Rectangles-To-Stroked-Lines.gif)
 
 ## TriangleMaker
 [![Direct](https://img.shields.io/badge/Direct%20Link-TriangleMaker.jsx-FF6900.svg)](https://link.aiscripts.ru/trimkr) [![Download](https://img.shields.io/badge/Download%20All-Zip%20archive-0088CC.svg)](https://bit.ly/2M0j95N)

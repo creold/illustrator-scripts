@@ -9,6 +9,16 @@
   Installation: https://github.com/creold/illustrator-scripts#how-to-run-scripts
 
   Release notes:
+  0.3.0 (2026-12-07)
+  - Added scribble stretching to fill a set percentage of the container on both axes
+  - Changed the scribble creation method
+  - Minor improvements
+  0.2.0 (2026-11-20)
+  - Bezier handles are kept inside the artboard or selection bounds and stay
+    collinear with their anchors, so points remain smooth
+  - Added stroke width input
+  - Added random stroke color checkbox
+  - Minor improvements
   0.2.0 (2026-11-20)
   - Bezier handles are kept inside the artboard or selection bounds and stay
     collinear with their anchors, so points remain smooth
@@ -46,14 +56,15 @@ app.preferences.setBooleanPreference('ShowExternalJSXWarning', false); // Fix dr
 function main() {
   var SCRIPT = {
         name: 'Random Scribble',
-        version: 'v0.2.0'
+        version: 'v0.3.0'
       };
 
   var CFG = {
         layer: 'Scribbles', // Layer name
-        minStroke: 0.01, // Minimum stroke width
         maxPoints: 500, // Maximum amount of the path points
-        tension: 0.5, // Default curve tension: 0 - sharp corners, 1 - standard Catmull-Rom smoothing
+        minFill: 5, // Minimum percent of the container size
+        minStroke: 0.01, // Minimum stroke width
+        maxStroke: 1000, // Maximum stroke width
         modKey: 'Q', // User modifier key for shortcuts
         units : getStrokeUnits(),
         aiVers: parseFloat(app.version),
@@ -67,24 +78,17 @@ function main() {
     folder: Folder.myDocuments + '/Adobe Scripts/'
   };
 
-  if (!/illustrator/i.test(app.name)) {
-    alert('Wrong application\nRun script from Adobe Illustrator', 'Script error');
-    return false;
-  }
-
-  if (!app.documents.length) {
-    alert('No documents\nOpen a document and try again', 'Script error');
-    return false;
-  }
+  if (!isCorrectEnv('version:16')) return;
 
   var doc = app.activeDocument;
+  var docSel = app.selection;
   var activeAB = doc.artboards[doc.artboards.getActiveArtboardIndex()];
   var currTension = 0.5;
-  var lines = [];
+  var scribbles = [];
   var bounds = [];
 
   // Scale factor for Large Canvas mode
-  CFG.sf = doc.scaleFactor ? activeDocument.scaleFactor : 1;
+  CFG.sf = doc.scaleFactor ? doc.scaleFactor : 1;
 
   var tgtLayer;
   try {
@@ -96,9 +100,9 @@ function main() {
     tgtLayer.name = CFG.layer;
   }
   
-  // Get rectangle container for scribble
-  if (app.selection.length > 0 && app.selection.typename != 'TextRange') {
-    deselectGuides(app.selection);
+  // Get rectangle containers for scribbles
+  if (docSel.length > 0 && docSel.typename != 'TextRange') {
+    deselectGuides(docSel);
     var items = getItems(app.selection);
     app.selection = null;
     for (var i = 0; i < items.length; i++) {
@@ -149,16 +153,43 @@ function main() {
   }
 
   var chkClosed = wrapperPt.add('checkbox', undefined, 'C\u0332lose Path');
-      chkClosed.value = CFG.isClosed ? true : false;
-  
+      chkClosed.value = true;
+
+  // Tension
   var grpTension = pnlPoints.add('group');
       grpTension.orientation = 'row';
-      grpTension.alignChildren = ['fill', 'center'];
+      grpTension.alignChildren = ['left', 'center'];
 
   grpTension.add('statictext', undefined, 'Tension:');
   var slTension = grpTension.add('slider', undefined, 0.5, 0, 1);
   var etTension = grpTension.add('edittext', undefined, 0.5);
-      etTension.characters = 4;
+      etTension.characters = 5;
+
+  // Scale percentage
+  var grpFill = pnlPoints.add('group');
+      grpFill.orientation = 'row';
+      grpFill.alignChildren = ['fill', 'bottom'];
+
+  var chkScale = grpFill.add('checkbox', undefined, 'S\u0332cale Range');
+      chkScale.value = false;
+
+  var grpRange = grpFill.add('group');
+      grpRange.orientation = 'row';
+      grpRange.alignChildren = ['fill', 'center'];
+
+  var etFillMin = grpRange.add('edittext', undefined, CFG.minFill);
+      etFillMin.characters = 3;
+      etFillMin.helpTip = 'Minimum share of\nthe container size ('
+        + CFG.minFill + '-100%)';
+
+  grpRange.add('statictext', undefined, '\u2013');
+
+  var etFillMax = grpRange.add('edittext', undefined, 100);
+      etFillMax.characters = 3;
+      etFillMax.helpTip = 'Maximum share of\nthe container size ('
+        + CFG.minFill + '-100%)';
+
+  grpRange.add('statictext', undefined, '%');
 
   // ==========================================
   //  STROKE
@@ -198,14 +229,14 @@ function main() {
   }
   btnCancel.helpTip = 'Press Esc to Cancel';
 
-  var lblInfo = wrapperR.add('statictext', undefined, 'Shortcuts: ' + CFG.modKey + '+A/C/R');
-      lblInfo.alignment = ['left', 'center'];
+  var lblInfo = wrapperR.add('statictext', undefined, 'Shortcuts:\n' + CFG.modKey + '+A/C/R/S', { multiline: true });
+      lblInfo.alignment = ['fill', 'top'];
       lblInfo.graphics.foregroundColor = lblInfo.graphics.newPen(
         lblInfo.graphics.PenType.SOLID_COLOR, [0.5, 0.5, 0.5, 1], 1
       );
 
   var btnAbout = wrapperR.add('button', undefined, '?');
-      btnAbout.alignment = ['right', 'center'];
+      btnAbout.alignment = ['right', 'bottom'];
       btnAbout.preferredSize = [16, 16];
       btnAbout.helpTip = 'About';
 
@@ -217,35 +248,35 @@ function main() {
   // ==========================================
   loadSettings(SETTINGS);
 
+  var applied = {
+    points: etPoints.text * 1,
+    tension: etTension.text * 1,
+    width: etWidth.text * 1
+  };
+
   etPoints.onChange = function () {
     this.text = strToAbsNum(this.text, 2);
+    if (!isNewValue('points', this.text * 1)) return;
     regenerate();
   }
 
   bindStepperKeys(etPoints, 2, CFG.maxPoints);
 
   chkClosed.onClick = function () {
-    for (var i = 0; i < lines.length; i++) {
-      lines[i].closed = this.value ? true : false;
-      if (!this.value) {
-        var pp = lines[i].pathPoints;
-        var first = pp[0];
-        var last = pp[pp.length - 1];
-        first.pointType = PointType.CORNER;
-        first.rightDirection = first.anchor;
-        first.leftDirection = first.anchor;
-        last.pointType = PointType.CORNER;
-        last.rightDirection = last.anchor;
-        last.leftDirection = last.anchor;
-      }
+    for (var i = 0; i < scribbles.length; i++) {
+      if (!isValidPath(scribbles[i])) continue;
+      scribbles[i].isClosed = this.value;
+      writePath(scribbles[i].path, scribbles[i].anchors, this.value, currTension, scribbles[i].bounds);
     }
-    if (this.value) applySmoothing();
     updateScreenView();
   }
 
-  slTension.onChanging = function () {
-    currTension = parseFloat(Math.round(this.value * 10) / 10);
-    etTension.text = currTension;
+  slTension.onChange = function () {
+    currTension = Math.round(this.value * 10) / 10;
+    if (parseFloat(etTension.text) != currTension) {
+      etTension.text = currTension;
+    }
+    if (!isNewValue('tension', currTension)) return;
     applySmoothing();
     updateScreenView();
   }
@@ -253,21 +284,45 @@ function main() {
   etTension.onChange = function () {
     currTension = Math.min(Math.max(strToAbsNum(this.text), 0), 1);
     this.text = currTension;
-    slTension.value = currTension;
+    if (Math.round(slTension.value * 10) / 10 != currTension) {
+      slTension.value = currTension;
+    }
+    if (!isNewValue('tension', currTension)) return;
     applySmoothing();
     updateScreenView();
   }
 
   bindStepperKeys(etTension, 0, 1);
 
-  btnRandomize.onClick = regenerate;
+  chkScale.onClick = function () {
+    grpRange.enabled = this.value;
+    regenerate();
+  };
+
+  etFillMin.onChange = function () {
+    var min = Math.max(strToAbsNum(this.text, CFG.minFill), CFG.minFill);
+    var max = Math.min(strToAbsNum(etFillMax.text, 100), 100);
+    if (min > max) min = max;
+    this.text = min;
+  };
+
+  etFillMax.onChange = function () {
+    var min = Math.max(strToAbsNum(etFillMin.text, CFG.minFill), CFG.minFill);
+    var max = Math.min(strToAbsNum(this.text, 100), 100);
+    if (max < min) max = min;
+    this.text = max;
+  };
+
+  bindStepperKeys(etFillMin, CFG.minFill, 100);
+  bindStepperKeys(etFillMax, CFG.minFill, 100);
 
   etWidth.onChange = function () {
-    var stroke = Math.max(strToAbsNum(this.text), CFG.minStroke);
-    this.text = stroke;
-    stroke = convertUnits(stroke, CFG.units, 'pt' ) / CFG.sf;
-    for (var i = 0; i < lines.length; i++) {
-      lines[i].strokeWidth = stroke;
+    var stroke = getStrokeValue();
+    this.text = stroke.val;
+    if (!isNewValue('width', stroke.val)) return;
+    for (var i = 0, len = scribbles.length; i < len; i++) {
+      if (!isValidPath(scribbles[i])) continue;
+      scribbles[i].path.strokeWidth = stroke.ptVal;
     }
     updateScreenView();
   }
@@ -278,20 +333,23 @@ function main() {
     var color = new CMYKColor();
     color.black = 100;
     var isRgb = /rgb/i.test(doc.documentColorSpace);
-    for (var i = 0; i < lines.length; i++) {
-      lines[i].strokeColor = this.value ? getRandomColor(isRgb) : color;
+    for (var i = 0; i < scribbles.length; i++) {
+      if (!isValidPath(scribbles[i])) continue;
+      scribbles[i].path.strokeColor = this.value ? getRandomColor(isRgb) : color;
     }
     updateScreenView();
   }
 
   // Shortcut listener
-  var keysList = new RegExp('^[' + CFG.modKey + 'ACR]$', 'i');
+  var keysList = new RegExp('^[' + CFG.modKey + 'ACRS]$', 'i');
   var keys = {};
 
   // Block shortcut keys inside text inputs
   blockInput(etPoints);
   blockInput(etTension);
   blockInput(etWidth);
+  blockInput(etFillMin);
+  blockInput(etFillMax);
 
   win.addEventListener('keydown', function(kd) {
     var key = kd.keyName;
@@ -302,6 +360,7 @@ function main() {
         if (k == 'A') chkRndColor.notify();
         if (k == 'C') chkClosed.notify();
         if (k == 'R') btnRandomize.notify();
+        if (k == 'S') chkScale.notify();
       }
     }
   });
@@ -311,16 +370,26 @@ function main() {
     if (key && keysList.test(key)) delete keys[kd.keyName];
   });
 
+  btnRandomize.onClick = regenerate;
+
   btnCancel.onClick = function () {
-    removeLines(lines);
+    removePaths(scribbles);
+    selectItems(docSel);
+    keys = {};
     win.close();
   }
 
   btnOk.onClick = function () {
-    for (var i = 0; i < lines.length; i++) {
-      lines[i].selected = true;
+    var alive = [];
+    for (var i = 0, len = scribbles.length; i < len; i++) {
+      if (isValidPath(scribbles[i])) alive.push(scribbles[i].path);
     }
-    win.close();
+    try {
+      selectItems(alive);
+    } finally {
+      keys = {};
+      win.close();
+    }
   }
 
   btnAbout.onClick = function () {
@@ -338,12 +407,13 @@ function main() {
         'Key Features:\n' +
         '\u2022 Set the amount of points\n' +
         '\u2022 Curve tension slider: 0 is a sharp polyline, 1 is full Catmull-Rom smoothing; handles stay inside the bounds and remain smooth\n' +
-        '\u2022 Stroke width field and a Random color checkbox (RGB / CMYK by document mode)\n' +
-        '\u2022 Toggle closed / open path, redraw on every change with live Preview\n',
+        '\u2022 Each scribble is scaled to a random share of the container size\n' +
+        '\u2022 Stroke width field and a Random color checkbox (RGB/CMYK by document mode)\n' +
+        '\u2022 Toggle closed/open path',
         { multiline: true });
 
     overviewText.preferredSize.width = 320;
-    overviewText.preferredSize.height = CFG.aiVers > 16 ? 240 : 190;
+    overviewText.preferredSize.height = CFG.aiVers > 16 ? 260 : 210;
 
     // Credit
     var authorPnl = helpWin.add('panel', undefined, 'Author');
@@ -356,7 +426,7 @@ function main() {
         authorWrapper.alignChildren = ['fill', 'top'];
         authorWrapper.spacing = 5;
 
-    authorWrapper.add('statictext', undefined, '\u00A9 Sergey Osokin, 2023-2026');
+    authorWrapper.add('statictext', undefined, '\u00A9 Sergey Osokin, 2021-2026');
 
     var mailWrapper = authorWrapper.add('group');
         mailWrapper.spacing = 5;
@@ -427,27 +497,110 @@ function main() {
     }
   }
 
-  // Re-draw all scribbles
+  /**
+   * Remove existing scribbles and draw new ones
+   * @returns {void}
+   */
   function regenerate() {
-    var stroke = Math.max(strToAbsNum(etWidth.text), CFG.minStroke);
-    stroke = convertUnits(stroke, CFG.units, 'pt' ) / CFG.sf;
-    removeLines(lines);
+    var stroke = getStrokeValue().ptVal;
+    var fillRange = !chkScale.value ? [1, 1] :
+    [
+      strToAbsNum(etFillMin.text, CFG.minFill) / 100,
+      Math.min(strToAbsNum(etFillMax.text, 100), 100) / 100
+    ];
+    removePaths(scribbles);
     process(
-      bounds, lines, etPoints.text, chkClosed.value,
-      stroke, currTension, chkRndColor.value
+      bounds, scribbles, etPoints.text, chkClosed.value,
+      stroke, currTension, chkRndColor.value, tgtLayer, fillRange
     );
   }
 
-  // Re-apply smoothing to already created paths
+  /**
+   * Re-apply smoothing to the existing paths
+   * @returns {void}
+   */
   function applySmoothing() {
-    for (var i = 0; i < lines.length; i++) {
-      smoothing(lines[i], currTension, bounds[i]);
+    for (var i = 0, len = scribbles.length; i < len; i++) {
+      var rec = scribbles[i];
+      if (!isValidPath(rec)) continue;
+      if (currTension > 0) {
+        changePointType(rec.path, PointType.SMOOTH);
+        setPointHandles(rec.path,
+          buildHandleMap(rec.anchors, currTension, rec.isClosed, rec.bounds));
+      } else {
+        resetHandles(rec.path);
+        changePointType(rec.path, PointType.CORNER);
+      }
     }
+  }
+
+  /**
+   * Read the stroke width field and bring it to document points.
+   * @returns {Object} An object containing a clamped stroke width in UI units, and the width in points
+   */
+  function getStrokeValue() {
+    var value = strToAbsNum(etWidth.text, 1);
+    if (value < CFG.minStroke) value = CFG.minStroke;
+    if (value > CFG.maxStroke) value = CFG.maxStroke;
+    return {
+      val: value,
+      ptVal: convertUnits(value, CFG.units, 'pt') / CFG.sf
+    }
+  }
+
+  /**
+   * Handle keyboard input to shift numerical values
+   * @param {EditText} input - The input element to which the event listener will be attached
+   * @param {number} min - The minimum allowed value for the numerical input
+   * @param {number} max - The maximum allowed value for the numerical input
+   * @returns {void}
+   */
+  function bindStepperKeys(input, min, max) {
+    input.addEventListener('keydown', function (kd) {
+      var keyState = ScriptUI.environment.keyboardState;
+      var step = keyState['shiftKey'] ? 10 : (keyState['altKey'] ? 0.1 : 1);
+      var num = strToAbsNum(this.text, 2);
+      this.text = num;
+      if (kd.keyName == 'Down' || kd.keyName == 'LeftBracket') {
+        this.text = (typeof min !== 'undefined' && (num - step) < min) ? min : num - step;
+        kd.preventDefault();
+        this.notify();
+      }
+      if (kd.keyName == 'Up' || kd.keyName == 'RightBracket') {
+        this.text = (typeof max !== 'undefined' && (num + step) > max) ? max : num + step;
+        kd.preventDefault();
+        this.notify();
+      }
+    });
+  }
+
+  /**
+   * Compare two values treating NaN as a regular value
+   * @param {number|string} a - First value
+   * @param {number|string} b - Second value
+   * @returns {boolean} Returns true when both values match
+   */
+  function isSame(a, b) {
+    if (a !== a && b !== b) return true;
+    return a == b;
+  }
+
+  /**
+   * Store the value in the applied state and report whether it is new
+   * @param {string} key - Slot of the applied state
+   * @param {number|string} value - New value
+   * @returns {boolean} Returns true when the value differs from the last one
+   */
+  function isNewValue(key, value) {
+    if (isSame(applied[key], value)) return false;
+    applied[key] = value;
+    return true;
   }
 
   /**
    * Block default keyboard behavior on an item while the modifier key defined
    * @param {Object} item - UI element
+   * @returns {void}
    */
   function blockInput(item) {
     item.addEventListener('keydown', function(kd) {
@@ -464,6 +617,7 @@ function main() {
    * Set up a clickable text handler with hover effects and callback execution
    * @param {Object} text - The statictext object to attach handlers to
    * @param {Function} callback - The function to execute on click
+   * @returns {void}
    */
   function setTextHandler(text, callback) {
     var isDarkUI = app.preferences.getRealPreference('uiBrightness') <= 0.5;
@@ -494,6 +648,7 @@ function main() {
   /**
    * Save UI options to a file
    * @param {Object} prefs - Object containing preferences
+   * @returns {void}
    */
   function saveSettings(prefs) {
     if (!Folder(prefs.folder).exists) {
@@ -510,6 +665,9 @@ function main() {
     data.points = etPoints.text;
     data.closed = chkClosed.value;
     data.tension = etTension.text;
+    data.scale = chkScale.value;
+    data.fillMin = etFillMin.text;
+    data.fillMax = etFillMax.text;
     data.stroke = etWidth.text;
     data.color = chkRndColor.value;
 
@@ -520,6 +678,7 @@ function main() {
   /**
    * Load options from a file
    * @param {Object} prefs - Object containing preferences
+   * @returns {void}
    */
   function loadSettings(prefs) {
     var f = File(prefs.folder + prefs.name);
@@ -540,10 +699,18 @@ function main() {
         ];
         etPoints.text = strToAbsNum(data.points, 4);
         chkClosed.value = data.closed === 'true';
-        etTension.text = strToAbsNum(data.tension, 0.5);
+        etTension.text = Math.min(Math.max(strToAbsNum(data.tension), 0), 1);
         slTension.value = parseFloat(etTension.text);
+        chkScale.value = data.scale === 'true';
+        etFillMin.text = Math.max(strToAbsNum(data.fillMin, CFG.minFill), CFG.minFill);
+        etFillMax.text = Math.min(strToAbsNum(data.fillMax, 100), 100);
+        if (etFillMin.text * 1 > etFillMax.text * 1) {
+          etFillMax.text = etFillMin.text;
+        }
+        grpRange.enabled = chkScale.value;
         etWidth.text = strToAbsNum(data.stroke);
         chkRndColor.value = data.color === 'true';
+        currTension = parseFloat(etTension.text);
       }
     } catch (err) {
       return;
@@ -555,7 +722,7 @@ function main() {
 
 /**
  * Get the stroke width units from Preferences > Units > Stroke
- * @returns {string} units - The units for stroke width
+ * @returns {string} The units for stroke width
  */
 function getStrokeUnits() {
   var key = app.preferences.getIntegerPreference('strokeUnits');
@@ -581,6 +748,50 @@ function getStrokeUnits() {
       break;
   }
   return units;
+}
+
+/**
+ * Check if the environment is correct for running the script
+ * @param {...string} checks - List of initial data for verification
+ * @returns {boolean} Returns true if the environment is correct, false otherwise
+ */
+function isCorrectEnv() {
+  var args = ['app', 'document'];
+  args.push.apply(args, arguments);
+
+  for (var i = 0; i < args.length; i++) {
+    var arg = args[i].toString().toLowerCase();
+    switch (true) {
+      case /app/g.test(arg):
+        if (!/illustrator/i.test(app.name)) {
+          alert('Wrong application\nRun script from Adobe Illustrator', 'Script error');
+          return false;
+        }
+        break;
+      case /version/g.test(arg):
+        var rqdVers = parseFloat(arg.split(':')[1]);
+        if (parseFloat(app.version) < rqdVers) {
+          alert('Wrong app version\nSorry, script only works in Illustrator v.' + rqdVers + ' and later', 'Script error');
+          return false;
+        }
+        break;
+      case /document/g.test(arg):
+        if (!app.documents.length) {
+          alert('No documents\nOpen a document and try again', 'Script error');
+          return false;
+        }
+        break;
+      case /selection/g.test(arg):
+        var rqdLen = parseFloat(arg.split(':')[1]);
+        if (app.selection.length < rqdLen || selection.typename === 'TextRange') {
+          alert('Too few objects are selected\nPlease select ' + rqdLen + ' path(s) and try again', 'Script error');
+          return false;
+        }
+        break;
+    }
+  }
+
+  return true;
 }
 
 /**
@@ -615,183 +826,261 @@ function deselectGuides(coll) {
 
 /**
  * Get individual items from a collection
- * @param {Object|Array} coll - The collection of Illustrator items to filter
- * @returns {Array} items - Output array of individual items
+ * @param {Object|Array} coll - Collection of Illustrator items to filter
+ * @param {Array} [results] - Accumulator shared by the recursive calls
+ * @returns {Array} Flattened array of individual items
  */
-function getItems(coll) {
-  var items = [];
+function getItems(coll, results) {
+  if (!results) results = [];
   for (var i = 0, len = coll.length; i < len; i++) {
-    var currItem = coll[i];
-    if (currItem.pageItems && currItem.pageItems.length) {
-      items = [].concat(items, getItems(currItem.pageItems));
+    var item = coll[i];
+    if (item.typename === 'GroupItem' && item.pageItems.length) {
+      getItems(item.pageItems, results);
     } else {
-      items.push(currItem);
+      results.push(item);
     }
-  };
-  return items;
+  }
+  return results;
 }
 
 /**
  * Process dialog parameters
- * @param {Array} bounds - Bounding box for all points
- * @param {Array} arr - Collection of new paths
- * @param {number} points - The amount of points on the path
+ * @param {Array} bounds - Rectangles [left, top, right, bottom] for scribbles
+ * @param {Array} arr - Output collection of scribble records
+ * @param {number} points - The amount of points per path
  * @param {boolean} isClosed - Closing the path
  * @param {number} stroke - The width of the stroke
  * @param {number} tension - Tension of the point handles
  * @param {boolean} isRandomColor - Give each new path a random stroke color
+ * @param {Object} parent - Container (layer, group) for the new paths
+ * @param {Array} [fillRange] - Optional [min, max] share of the container each path is scaled to
+ * @returns {void}
  */
-function process(bounds, arr, points, isClosed, stroke, tension, isRandomColor) {
+function process(bounds, arr, points, isClosed, stroke, tension, isRandomColor, parent, fillRange) {
   var color = new CMYKColor();
   color.black = 100;
   var isRgb = /rgb/i.test(app.activeDocument.documentColorSpace);
   points = parseInt(strToAbsNum(points, 2), 10);
   if (points < 2) points = 2;
   for (var i = 0; i < bounds.length; i++) {
-    var line = new Line(bounds[i], isClosed, stroke, tension, color);
-    if (isRandomColor) line.path.strokeColor = getRandomColor(isRgb); 
-    line.drawLine(points);
-    arr.push(line.path);
+    var rec = {
+      bounds: bounds[i],
+      isClosed: isClosed,
+      anchors: []
+    };
+    rec.path = parent.pathItems.add();
+    rec.path.stroked = true;
+    rec.path.strokeWidth = stroke;
+    rec.path.strokeDashes = [];
+    rec.path.strokeColor = isRandomColor ? getRandomColor(isRgb) : color;
+    rec.path.filled = false;
+
+    for (var p = 0; p < points; p++) {
+      rec.anchors.push(getPointIn(rec.bounds));
+    }
+    if (fillRange) spreadPoints(rec.anchors, fillRange, rec.bounds);
+    writePath(rec.path, rec.anchors, rec.isClosed, tension, rec.bounds);
+    arr.push(rec);
   }
   updateScreenView();
 }
 
 /**
- * Draw a path with the parameters
- * @param {array} bounds - Bounding box for all points
- * @param {boolean} isClosed - Closing the path
- * @param {number} stroke - The width of the stroke
- * @param {number} tension - Tension of the point handles
+ * Random anchor point inside a bounds rect
+ * @param {Array} bounds - [left, top, right, bottom] rect
+ * @returns {Array} [x, y] with fractional coordinates
  */
-function Line(bounds, isClosed, stroke, tension, color) {
-  this.bounds = bounds;
-  this.path = app.activeDocument.layers[0].pathItems.add();
-  this.path.stroked = true;
-  this.path.strokeWidth = stroke;
-  this.path.strokeColor = color;
-  this.path.filled = false;
+function getPointIn(bounds) {
+  return [
+    random(bounds[0], bounds[2]),
+    random(bounds[3], bounds[1])
+  ];
+}
 
-  this.drawLine = function (points) {
-    for (var i = 0; i < points; i++) {
-      this.getPoints();
+/**
+ * Stretch an anchor set from its bbox center so both axes cover a random
+ * share of the container, then shift the set back inside
+ * @param {Array} anchors - [[x, y], ...] modified in place
+ * @param {Array} range - [min, max] target share of the container size
+ * @param {Array} bounds - [left, top, right, bottom] rect
+ * @returns {void}
+ */
+function spreadPoints(anchors, range, bounds) {
+  var n = anchors.length;
+  if (n < 2) return;
+
+  var loX = Math.min(bounds[0], bounds[2]);
+  var hiX = Math.max(bounds[0], bounds[2]);
+  var loY = Math.min(bounds[1], bounds[3]);
+  var hiY = Math.max(bounds[1], bounds[3]);
+  if (hiX - loX <= 0 || hiY - loY <= 0) return;
+
+  // Current anchor extents
+  var minX = anchors[0][0], maxX = anchors[0][0];
+  var minY = anchors[0][1], maxY = anchors[0][1];
+  for (var i = 1; i < n; i++) {
+    if (anchors[i][0] < minX) minX = anchors[i][0];
+    if (anchors[i][0] > maxX) maxX = anchors[i][0];
+    if (anchors[i][1] < minY) minY = anchors[i][1];
+    if (anchors[i][1] > maxY) maxY = anchors[i][1];
+  }
+
+  var cx = (minX + maxX) / 2;
+  var cy = (minY + maxY) / 2;
+
+  // Scale every axis to a random share, shrink or grow
+  var halfX = random(range[0], range[1]) * (hiX - loX) / 2;
+  var halfY = random(range[0], range[1]) * (hiY - loY) / 2;
+
+  var midX = (loX + hiX) / 2;
+  var midY = (loY + hiY) / 2;
+  var slackX = Math.max((hiX - loX) / 2 - halfX, 0);
+  var slackY = Math.max((hiY - loY) / 2 - halfY, 0);
+  var dx = random(midX - cx - slackX, midX - cx + slackX);
+  var dy = random(midY - cy - slackY, midY - cy + slackY);
+
+  // A degenerate axis (all anchors nearly on one line) keeps its samples
+  var sX = (maxX - minX > 0.0001) ? (halfX * 2) / (maxX - minX) : 1;
+  var sY = (maxY - minY > 0.0001) ? (halfY * 2) / (maxY - minY) : 1;
+
+  for (var j = 0; j < n; j++) {
+    anchors[j] = [
+      cx + (anchors[j][0] - cx) * sX + dx,
+      cy + (anchors[j][1] - cy) * sY + dy
+    ];
+  }
+}
+
+/**
+ * Replace all anchors and handles of a path
+ * @param {Object} path - Target path item
+ * @param {Array} anchors - [[x, y], ...]
+ * @param {boolean} isClosed - Closing the path
+ * @param {number} tension - Tension of the point handles
+ * @param {Array} [bounds] - Optional [left, top, right, bottom] rect, keeps handles collinear and inside the rect
+ * @returns {void}
+ */
+function writePath(path, anchors, isClosed, tension, bounds) {
+  path.setEntirePath(anchors);
+  path.closed = isClosed;
+  if (tension > 0) {
+    changePointType(path, PointType.SMOOTH);
+    setPointHandles(path, buildHandleMap(anchors, tension, isClosed, bounds));
+  } else {
+    resetHandles(path);
+    changePointType(path, PointType.CORNER);
+  }
+}
+
+/**
+ * Compute handle coordinates per path point
+ * @param {Array} anchors - [[x, y], ...]
+ * @param {number} tension - Catmull-Rom spline parameter, > 0
+ * @param {boolean} isClosed - Closing the path
+ * @param {Array} [bounds] - Optional [left, top, right, bottom] rect
+ * @returns {Object} { lefts, rights } arrays parallel to path points;
+ */
+function buildHandleMap(anchors, tension, isClosed, bounds) {
+  var n = anchors.length;
+  var lastIdx = n - 1;
+  var beforeLastIdx = lastIdx - 1;
+  var lefts = [], rights = [];
+  var j;
+
+  for (j = 0; j < n; j++) {
+    lefts.push(null);
+    rights.push(null);
+  }
+
+  for (var i = 0; i <= lastIdx; i++) {
+    if (!isClosed && i == lastIdx) break;
+    var idx0, idx2, idx3;
+    if (isClosed) {
+      idx0 = (i == 0) ? lastIdx : i - 1;
+      idx2 = (i == lastIdx) ? 0 : i + 1;
+      idx3 = (i == lastIdx) ? 1 : (i == beforeLastIdx ? 0 : i + 2);
+    } else {
+      idx0 = (i == 0) ? 0 : i - 1;
+      idx2 = i + 1;
+      idx3 = (i == beforeLastIdx) ? i + 1 : i + 2;
     }
-    if (isClosed) this.path.closed = true;
-    // Keep both anchors and handles inside the container bounds
-    smoothing(this.path, tension, this.bounds);
-  };
 
-  this.getPoints = function () {
-    var p = this.path.pathPoints.add();
-    p.anchor = this.getPoint();
-    return p;
-  };
+    // Right handle of point i: anchor + s * (next - prev) / (6 * tension)
+    // An interior point owns two handles; the ends of an open path own one
+    var dR = [
+      (anchors[idx2][0] - anchors[idx0][0]) / (6 * tension),
+      (anchors[idx2][1] - anchors[idx0][1]) / (6 * tension)
+    ];
+    var sR = (isClosed || i != 0)
+      ? symmetricScale(anchors[i], dR, bounds)
+      : rayScale(anchors[i], dR, bounds);
+    rights[i] = [anchors[i][0] + sR * dR[0], anchors[i][1] + sR * dR[1]];
 
-  this.getPoint = function () {
-    var x = Math.floor(random(bounds[0], bounds[2]));
-    var y = Math.floor(random(bounds[3], bounds[1]));
-    return [x, y];
-  };
+    // Left handle of point idx2: anchor + s * (prev - next2) / (6 * tension)
+    var dL = [
+      (anchors[i][0] - anchors[idx3][0]) / (6 * tension),
+      (anchors[i][1] - anchors[idx3][1]) / (6 * tension)
+    ];
+    var sL = (isClosed || idx2 != lastIdx)
+      ? symmetricScale(anchors[idx2], dL, bounds)
+      : rayScale(anchors[idx2], dL, bounds);
+    lefts[idx2] = [anchors[idx2][0] + sL * dL[0], anchors[idx2][1] + sL * dL[1]];
+  }
+
+  return { lefts: lefts, rights: rights };
+}
+
+/**
+ * Write handle coordinates to existing path points
+ * @param {Object} path - Target path item
+ * @param {Object} handles - { lefts, rights } arrays parallel to pathPoints
+ * @returns {void}
+ */
+function setPointHandles(path, handles) {
+  var pts = path.pathPoints;
+  for (var i = 0, len = pts.length; i < len; i++) {
+    if (handles.lefts[i]) pts[i].leftDirection = handles.lefts[i];
+    if (handles.rights[i]) pts[i].rightDirection = handles.rights[i];
+  }
+}
+
+/**
+ * Collapse both directions of every point to its own anchor, turning the path
+ * into a sharp polyline without handles
+ * @param {Object} path - Target path item
+ * @returns {void}
+ */
+function resetHandles(path) {
+  var pts = path.pathPoints;
+  for (var i = 0, len = pts.length; i < len; i++) {
+    var xy = pts[i].anchor;
+    pts[i].leftDirection = xy;
+    pts[i].rightDirection = xy;
+  }
+}
+
+/**
+ * Check that a script-created scribble is still alive and usable
+ * @param {Object} rec - Scribble record { path, anchors, isClosed, bounds }
+ * @returns {boolean} Returns true when the scribble path still exists and has points
+ */
+function isValidPath(rec) {
+  try {
+    return rec && rec.path && rec.path.typename === 'PathItem'
+      && rec.path.pathPoints.length > 0;
+  } catch (e) {
+    return false;
+  }
 }
 
 /**
  * Get random value in range
  * @param {number} min - Minimum value
  * @param {number} max - Maximum value
- * @return {number} Random value >= min and <= max
+ * @returns {number} Random value >= min and <= max
  */
 function random(min, max) {
   return min + Math.random() * (max - min);
-}
-
-/**
- * Apply smoothing to pathPoints of path
- * Author Hiroyuki Sato https://github.com/shspage
- * With optional bounds, each handle keeps its Catmull-Rom direction but is
- * scaled down to stay inside the rect. Both handles of a point are scaled by
- * the same factor, so the left handle, anchor and right handle stay collinear
- * and the point remains smooth
- * @param {Object} path - Target path
- * @param {number} tension - Catmull-Rom spline parameter
- * @param {Array} [bounds] - Optional [left, top, right, bottom] rect
- */
-function smoothing(path, tension, bounds) {
-  var pt = path.pathPoints;
-  var lastIdx = pt.length - 1;
-  var beforeLastIdx = lastIdx - 1;
-  var idx0, idx1, idx2, idx3;
-
-  for (var i = 0; i <= lastIdx; i++) {
-    if (path.closed) {
-      idx0 = (i == 0) ? lastIdx : i - 1;
-      idx1 = i;
-      idx2 = (i == lastIdx) ? 0 : i + 1;
-      if (i == lastIdx) {
-        idx3 = 1;
-      } else {
-        idx3 = (i == beforeLastIdx) ? 0 : i + 2;
-      }
-    } else {
-      if (i == lastIdx) break;
-      idx0 = (i == 0) ? 0 : i - 1;
-      idx1 = i;
-      idx2 = i + 1;
-      idx3 = (i == beforeLastIdx) ? i + 1 : i + 2;
-    }
-
-    if (bounds) {
-      // An interior point owns two handles; the ends of an open path own one
-      var dualLeft = path.closed || idx1 != 0;
-      var dualRight = path.closed || idx2 != lastIdx;
-      setHandlesClamped(pt, idx0, idx1, idx2, idx3, tension, dualLeft, dualRight, bounds);
-    } else {
-      var rl = catmullRomToBezier(pt[idx0], pt[idx1], pt[idx2], pt[idx3], tension);
-      pt[idx1].rightDirection = rl[0];
-      pt[idx2].leftDirection = rl[1];
-    }
-  }
-
-  if (tension > 0) {
-    changePointType(path, PointType.SMOOTH);
-  } else {
-    changePointType(path, PointType.CORNER);
-  }
-}
-
-/**
- * Set Bezier handles for two neighbor points so both stay inside a bounds
- * rect. Handle offsets keep their Catmull-Rom direction: the right handle of
- * pt1 is anchor1 + sR * dR, the left handle of pt2 is anchor2 + sL * dL, and
- * the scale factors shrink the offsets only as much as the bounds require
- * @param {Object} pt - PathPoints collection
- * @param {number} idx0 - Index of the previous neighbor point
- * @param {number} idx1 - Index of the point that receives the right handle
- * @param {number} idx2 - Index of the point that receives the left handle
- * @param {number} idx3 - Index of the next neighbor point
- * @param {number} tension - Catmull-Rom spline parameter
- * @param {boolean} dualLeft - True if pt1 also has a left handle
- * @param {boolean} dualRight - True if pt2 also has a right handle
- * @param {Array} bounds - [left, top, right, bottom] rect
- */
-function setHandlesClamped(pt, idx0, idx1, idx2, idx3, tension, dualLeft, dualRight, bounds) {
-  var a0 = pt[idx0].anchor;
-  var a1 = pt[idx1].anchor;
-  var a2 = pt[idx2].anchor;
-  var a3 = pt[idx3].anchor;
-
-  if (tension == 0) {
-    pt[idx1].rightDirection = a1;
-    pt[idx2].leftDirection = a2;
-    return;
-  }
-
-  // Handle offsets from the Catmull-Rom formula
-  var dR = [(a2[0] - a0[0]) / (6 * tension), (a2[1] - a0[1]) / (6 * tension)];
-  var dL = [(a1[0] - a3[0]) / (6 * tension), (a1[1] - a3[1]) / (6 * tension)];
-  var sR = dualLeft ? symmetricScale(a1, dR, bounds) : rayScale(a1, dR, bounds);
-  var sL = dualRight ? symmetricScale(a2, dL, bounds) : rayScale(a2, dL, bounds);
-
-  pt[idx1].rightDirection = [a1[0] + sR * dR[0], a1[1] + sR * dR[1]];
-  pt[idx2].leftDirection = [a2[0] + sL * dL[0], a2[1] + sL * dL[1]];
 }
 
 /**
@@ -799,9 +1088,9 @@ function setHandlesClamped(pt, idx0, idx1, idx2, idx3, tension, dualLeft, dualRi
  * the bounds rect. Used for interior points whose two handles must remain
  * collinear through the anchor
  * @param {Array} a - Anchor [x, y]
- * @param {Array} b - Bounds [left, top, right, bottom]
  * @param {Array} d - Handle offset [dx, dy]
- * @return {number}
+ * @param {Array} b - Bounds [left, top, right, bottom]
+ * @returns {number} Max scale factor
  */
 function symmetricScale(a, d, b) {
   var s = 1;
@@ -824,7 +1113,7 @@ function symmetricScale(a, d, b) {
  * @param {Array} a - Anchor [x, y]
  * @param {Array} d - Handle offset [dx, dy]
  * @param {Array} b - Bounds [left, top, right, bottom]
- * @return {number}
+ * @returns {number} Max scale factor
  */
 function rayScale(a, d, b) {
   var s = 1;
@@ -841,65 +1130,28 @@ function rayScale(a, d, b) {
 }
 
 /**
- * Converts Catmull-Rom to Bezier
- * @param  {Array} pt0 - pathPoint.anchor
- * @param  {Array} pt1 - pathPoint.anchor
- * @param  {Array} pt2 - pathPoint.anchor
- * @param  {Array} pt3 - pathPoint.anchor
- * @param  {number} tension - Tension of the point handles
- * @return {Array} Coordinates for pt1.rightDirection and pt2.leftDirection
-*/
-function catmullRomToBezier(pt0, pt1, pt2, pt3, tension) {
-  var rlx = catmullRomToBezier_sub(
-      pt0.anchor[0],
-      pt1.anchor[0],
-      pt2.anchor[0],
-      pt3.anchor[0], tension);
-
-  var rly = catmullRomToBezier_sub(
-      pt0.anchor[1],
-      pt1.anchor[1],
-      pt2.anchor[1],
-      pt3.anchor[1], tension);
-
-  return [[rlx[0], rly[0]], [rlx[1], rly[1]]];
-}
-
-/**
- * Calcs a pair of X or Y coordinate for bezier control points
- * @param  {number} p0 - Anchor[0] or [1]
- * @param  {number} p1 - Anchor[0] or [1]
- * @param  {number} p2 - Anchor[0] or [1]
- * @param  {number} p3 - Anchor[0] or [1]
- * @param  {number} tension - Tension of the point handles
- * @return {Array} A pair of X or Y ([X,X] or [Y, Y]) for bezier control points
-*/
-function catmullRomToBezier_sub(p0, p1, p2, p3, tension) {
-  if (tension == 0) return [p1, p2];
-  return [p1 + (p2 - p0) / (6 * tension),
-    p2 - (p3 - p1) / (6 * tension)
-  ];
-}
-
-/**
  * Change the type of path point
- * @param {object} path - Target path
+ * @param {Object} path - Target path
  * @param {string} type - Either a curve or a corner
+ * @returns {void}
  */
 function changePointType(path, type) {
-  for (var i = 0; i < path.pathPoints.length; i++) {
-    path.pathPoints[i].pointType = type;
+  var pts = path.pathPoints;
+  for (var i = 0, len = pts.length; i < len; i++) {
+    pts[i].pointType = type;
   }
 }
 
 /**
- * Remove paths
- * @param {Array} arr - Array of created paths
+ * Remove generated paths
+ * @param {Array} recs - Collection of scribble records, emptied in place
+ * @returns {void}
  */
-function removeLines(arr) {
-  for (var i = arr.length - 1; i >= 0; i--) {
-    try { arr[i].remove(); } catch (e) {}
-    arr.splice(i, 1);
+function removePaths(recs) {
+  var list = recs || [];
+  for (var i = list.length - 1; i >= 0; i--) {
+    try { list[i].path.remove(); } catch (e) {}
+    list.splice(i, 1);
   }
 }
 
@@ -907,7 +1159,7 @@ function removeLines(arr) {
  * Convert string to absolute number
  * @param {string} str - input data
  * @param {number} def - default value if the string don't contain digits
- * @return {number}
+ * @returns {number} The converted number
  */
 function strToAbsNum(str, def) {
   if (arguments.length == 1 || def == undefined) def = 1;
@@ -919,34 +1171,9 @@ function strToAbsNum(str, def) {
 }
 
 /**
- * Handle keyboard input to shift numerical values
- * @param {EditText} input - The input element to which the event listener will be attached
- * @param {number} min - The minimum allowed value for the numerical input
- * @param {number} max - The maximum allowed value for the numerical input
- * @returns {void}
- */
-function bindStepperKeys(input, min, max) {
-  input.addEventListener('keydown', function (kd) {
-    var keyState = ScriptUI.environment.keyboardState;
-    var step = keyState['shiftKey'] ? 10 : (keyState['altKey'] ? 0.1 : 1);
-    var num = parseFloat(this.text) || 0;
-    if (kd.keyName == 'Down' || kd.keyName == 'LeftBracket') {
-      this.text = (typeof min !== 'undefined' && (num - step) < min) ? min : num - step;
-      kd.preventDefault();
-      input.notify();
-    }
-    if (kd.keyName == 'Up' || kd.keyName == 'RightBracket') {
-      this.text = (typeof max !== 'undefined' && (num + step) > max) ? max : num + step;
-      kd.preventDefault();
-      input.notify();
-    }
-  });
-}
-
-/**
  * Get a random color
  * @param {boolean} isRgb - Is the RGB document mode
- * @return {object} RGBColor or CMYKColor
+ * @returns {Object} RGBColor or CMYKColor
  */
 function getRandomColor(isRgb) {
   var color;
@@ -965,7 +1192,56 @@ function getRandomColor(isRgb) {
 }
 
 /**
+ * Fast select an array of Illustrator items by temporarily grouping them
+ * @param {Array} arr - Array of items to select
+ * @returns {void}
+ */
+function selectItems(arr) {
+  // Validate input
+  if (!arr || Object.prototype.toString.call(arr) !== '[object Array]' || !arr.length) return;
+
+  // Create temp layer and group
+  var tempLayer = app.activeDocument.layers.add();
+  tempLayer.name = '__tempSelectionLayer__';
+  var tempGroup = tempLayer.groupItems.add();
+
+  // Store pairs of placeholder and original items
+  var pairs = [];
+  for (var i = 0; i < arr.length; i++) {
+    try {
+      var tempItem = tempLayer.pathItems.add();
+      tempItem.move(arr[i], ElementPlacement.PLACEBEFORE);
+      arr[i].move(tempGroup, ElementPlacement.PLACEATEND);
+      pairs.push({ placeholder: tempItem, original: arr[i] });
+    } catch (err) {
+      if (tempItem) tempItem.remove(); // Cleanup on error
+    }
+  }
+
+  // Select the group
+  try { 
+    tempGroup.selected = true;
+  } catch (err) {}
+
+  // Restore original positions and cleanup
+  for (var j = pairs.length - 1; j >= 0; j--) {
+    var pair = pairs[j];
+    try {
+      pair.original.move(pair.placeholder, ElementPlacement.PLACEBEFORE);
+      pair.placeholder.remove();
+    } catch (err) {
+      try { pair.placeholder.remove(); } catch (e) {} // Silent cleanup
+    }
+  }
+
+  // Remove temp group and layer
+  try { tempGroup.remove(); } catch (err) {}
+  try { tempLayer.remove(); } catch (err) {}
+}
+
+/**
  * Force a refresh of the active document's view in Adobe Illustrator
+ * @returns {void}
  */
 function updateScreenView() {
   var doc, currView, currCenter;
@@ -974,12 +1250,8 @@ function updateScreenView() {
     currView = doc.views[0];
     currCenter = currView.centerPoint.slice();
     currView.centerPoint = [currCenter[0] + 0.001, currCenter[1]];
-    $.sleep(50);
     currView.centerPoint = currCenter;
   } catch (err) {}
-  currView = null;
-  doc = null;
-  $.gc();
   app.executeMenuCommand('edge');
   app.executeMenuCommand('edge');
 }
