@@ -7,7 +7,8 @@
   Installation: https://github.com/creold/illustrator-scripts#how-to-run-scripts
 
   Release notes:
-  0.2.0 (2026-11-04) 
+  0.2.1 (2026-12-25) Fixed: original points now always stay selected after preview
+  0.2.0 (2026-11-04)
   - Added buttons to insert averaged coordinates
   - Various fixes and improvements
   0.1.1 (2024-02-09) Removed input activation on Windows OS below CC v26.4
@@ -22,7 +23,7 @@
   - via YooMoney https://yoomoney.ru/to/410011149615582
 
   NOTICE:
-  Tested with Adobe Illustrator CC 2019-2026 (Mac/Win).
+  Tested with Adobe Illustrator CC 2019-2027 (Mac/Win).
   This script is provided "as is" without warranty of any kind.
   Free to use, not for sale
 
@@ -39,7 +40,7 @@ app.preferences.setBooleanPreference('ShowExternalJSXWarning', false);// Fix dra
 function main() {
   var SCRIPT = {
         name: 'Set Points Coordinates',
-        version: 'v0.2'
+        version: 'v0.2.1'
       };
 
   var CFG = {
@@ -318,6 +319,7 @@ function main() {
       if (isUndo) app.undo();
     } catch (err) {}
     isUndo = false;
+    reselectPoints(points);
   };
 
   /**
@@ -393,10 +395,12 @@ function main() {
         }
         process(points, inpX.text, inpY.text, CFG, chkUseAbCoord.value);
         doc.swatches.add().remove();
+        reselectPoints(points);
         app.redraw();
         isUndo = true;
       } else if (isUndo) {
         app.undo();
+        reselectPoints(points);
         app.redraw();
         isUndo = false;
       }
@@ -820,6 +824,18 @@ function setPointCoord(point, coords, isFlipY) {
   var ld = point.leftDirection;
   point.rightDirection = [deltaX + rd[0], deltaY + rd[1]];
   point.leftDirection = [deltaX + ld[0], deltaY + ld[1]];
+}
+
+/**
+ * Select specific points on the paths
+ * @param {Array} points - PathPoint objects
+ * @returns {void}
+ */
+function reselectPoints(points) {
+  app.selection = [];
+  for (var i = 0, len = points.length; i < len; i++) {
+    points[i].selected = PathPointSelection.ANCHORPOINT;
+  }
 }
 
 /**

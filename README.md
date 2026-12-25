@@ -190,13 +190,13 @@ Click the category name to learn more about the scripts in the selected category
 
 ### [Path](md/Path.md)  
 
-* [AveragePoints](https://github.com/creold/illustrator-scripts/blob/master/md/Path.md#averagepoints) `v0.2 — new, 02.11.2026`
+* [AveragePoints](https://github.com/creold/illustrator-scripts/blob/master/md/Path.md#averagepoints) `v0.2.1 — upd, 25.12.2026`
 * [DivideBottomPath](https://github.com/creold/illustrator-scripts/blob/master/md/Path.md#dividebottompath) `v0.1 — 22.02.2023`
 * [PointsMoveRandom](https://github.com/creold/illustrator-scripts/blob/master/md/Path.md#points-move-random) `v0.4.5 — upd, 09.02.2024`
-* [SetPointsCoordinates](https://github.com/creold/illustrator-scripts/blob/master/md/Path.md#setpointscoordinates) `v0.2 — upd, 02.11.2026`
-* [SplitPath](https://github.com/creold/illustrator-scripts/blob/master/md/Path.md#splitpath) `v1.3.1 — upd, 09.02.2024`
+* [SetPointsCoordinates](https://github.com/creold/illustrator-scripts/blob/master/md/Path.md#setpointscoordinates) `v0.2.1 — upd, 25.12.2026`
+* [SplitPath](https://github.com/creold/illustrator-scripts/blob/master/md/Path.md#splitpath) `v2.0.0 — upd, 25.12.2026`
 * [SubtractTopPath](https://github.com/creold/illustrator-scripts/blob/master/md/Path.md#subtracttoppath) `v0.2 — 03.04.2022`
-* [TransformPoints](https://github.com/creold/illustrator-scripts/blob/master/md/Path.md#transformpoints) `v0.1.1 — upd, 21.08.2026`
+* [TransformPoints](https://github.com/creold/illustrator-scripts/blob/master/md/Path.md#transformpoints) `v0.1.2 — upd, 25.12.2026`
 * [TrimOpenEnds](https://github.com/creold/illustrator-scripts/blob/master/md/Path.md#trimopenends) `v0.1.1 — upd, 22.02.2023`
 
 ### [Select](md/Select.md)  

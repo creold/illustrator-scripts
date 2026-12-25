@@ -7,6 +7,7 @@
   Installation: https://github.com/creold/illustrator-scripts#how-to-run-scripts
 
   Release notes:
+  0.1.2 (2026-12-25) Fixed: original points now always stay selected after preview
   0.1.1 (2026-08-21) Fixed line segment behavior when modifying width or height fields
   0.1.0 (2026-05-22) Initial version
 
@@ -19,7 +20,7 @@
   - via YooMoney https://yoomoney.ru/to/410011149615582
 
   NOTICE:
-  Tested with Adobe Illustrator CC 2019-2026 (Mac/Win).
+  Tested with Adobe Illustrator CC 2019-2027 (Mac/Win).
   This script is provided "as is" without warranty of any kind.
   Free to use, not for sale
 
@@ -36,7 +37,7 @@ app.preferences.setBooleanPreference('ShowExternalJSXWarning', false); // Fix dr
 function main() {
   var SCRIPT = {
         name: 'Transform Points',
-        version: 'v0.1.1'
+        version: 'v0.1.2'
       };
 
   var CFG = {
@@ -223,7 +224,7 @@ function main() {
       spacer.alignment = ['fill', 'center'];
 
   var about = btns.add('button', undefined, '?');
-      about.preferredSize.width = 25;
+      about.preferredSize.width = 26;
       about.helpTip = 'About';
 
   // Platform-specific button order
@@ -402,6 +403,7 @@ function main() {
       if (isUndo) app.undo();
     } catch (err) {}
     isUndo = false;
+    reselectPoints(selPts);
   }
 
   // ==========================================
@@ -419,10 +421,12 @@ function main() {
         }
         applyTransform();
         doc.swatches.add().remove();
+        reselectPoints(selPts);
         app.redraw();
         isUndo = true;
       } else if (isUndo) {
         app.undo();
+        reselectPoints(selPts);
         app.redraw();
         isUndo = false;
       }
@@ -1078,6 +1082,18 @@ function evalMath(str, def) {
 function round(value) {
   var digits = 10000;
   return Math.round(value * digits) / digits;
+}
+
+/**
+ * Select specific points on the paths
+ * @param {Array} arr - point data objects
+ * @returns {void}
+ */
+function reselectPoints(arr) {
+  app.selection = [];
+  for (var i = 0, len = arr.length; i < len; i++) {
+    arr[i].pt.selected = PathPointSelection.ANCHORPOINT;
+  }
 }
 
 /**

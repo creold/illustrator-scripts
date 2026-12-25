@@ -7,6 +7,7 @@
   Installation: https://github.com/creold/illustrator-scripts#how-to-run-scripts
 
   Release notes:
+  0.2.1 (2026-12-25) Snap single points to the step along the average axis. Minor improvements
   0.2.0 (2026-11-04) Added rounding averaged coordinates to a custom step
   0.1.0 (2026-10-29) Initial version
 
@@ -35,7 +36,7 @@ app.preferences.setBooleanPreference('ShowExternalJSXWarning', false); // Fix dr
 function main() {
   var SCRIPT = {
     name: 'Average Points',
-    version: 'v0.1.0'
+    version: 'v0.2.1'
   };
 
   var CFG = {
@@ -60,8 +61,8 @@ function main() {
   var isUndo = false;
   CFG.sf = doc.scaleFactor ? doc.scaleFactor : 1;
 
-  if (allPoints.length < 2) {
-    alert('Too few points are selected\nSelect at least two points of one or more paths and try again', 'Script Error');
+  if (!allPoints.length) {
+    alert('Too few points are selected\nSelect at least one point of path and try again', 'Script Error');
     return;
   }
 
@@ -188,10 +189,16 @@ function main() {
   // ==========================================
   //  LINE INFO
   // ==========================================
-  var lblInfo = grpBtns.add('statictext', undefined, 'Selected Points:\n' + allPoints.length, { multiline: true });
-      lblInfo.alignment = 'fill';
-      lblInfo.graphics.foregroundColor = lblInfo.graphics.newPen(
-        lblInfo.graphics.PenType.SOLID_COLOR, [0.5, 0.5, 0.5, 1], 1
+  var lblPtInfo = grpBtns.add('statictext', undefined, 'Selected Points:\n' + allPoints.length, { multiline: true });
+      lblPtInfo.alignment = 'fill';
+      lblPtInfo.graphics.foregroundColor = lblPtInfo.graphics.newPen(
+        lblPtInfo.graphics.PenType.SOLID_COLOR, [0.5, 0.5, 0.5, 1], 1
+      );
+      
+  var lblGrpInfo = grpBtns.add('statictext', undefined, 'Point Groups:\n' + allPoints.length, { multiline: true });
+      lblGrpInfo.alignment = 'fill';
+      lblGrpInfo.graphics.foregroundColor = lblGrpInfo.graphics.newPen(
+        lblGrpInfo.graphics.PenType.SOLID_COLOR, [0.5, 0.5, 0.5, 1], 1
       );
 
   // ==========================================
@@ -221,14 +228,21 @@ function main() {
   //  EVENTS
   // ==========================================
   loadSettings(SETTINGS);
+  
+  var clusters = [];
 
   var workPoints = filterPoints(allPoints, chkEndsOnly.value);
-  lblInfo.text = lblInfo.text.replace(/\d+$/, workPoints.length);
+  lblPtInfo.text = lblPtInfo.text.replace(/\d+$/, workPoints.length);
+  updateClusters();
 
   rbHorizontal.onClick = rbVertical.onClick = rbBoth.onClick = preview;
   chkUseAbCoord.onClick = preview;
   chkPreview.onClick = preview;
-  etTolerance.onChange = preview;
+
+  etTolerance.onChange = function () {
+    updateClusters();
+    preview();
+  };
 
   bindStepperKeys(etTolerance, 0, Infinity);
 
@@ -245,8 +259,8 @@ function main() {
 
   chkEndsOnly.onClick = function () {
     workPoints = filterPoints(allPoints, this.value);
-    lblInfo.text = lblInfo.text.replace(/\d+$/, workPoints.length);
-    if (workPoints.length < 2) return;
+    lblPtInfo.text = lblPtInfo.text.replace(/\d+$/, workPoints.length);
+    updateClusters();
     preview();
   }
 
@@ -260,10 +274,11 @@ function main() {
 
   btnOk.onClick = function () {
     saveSettings(SETTINGS);
+    updateClusters();
     var settings = readSettings();
     if (chkPreview.value && isUndo) app.undo();
     isUndo = false;
-    applyAverageAndJoin(workPoints, settings);
+    applyAverageAndJoin(clusters, workPoints, settings);
     removeZeroPaths(allPoints);
     win.close();
   };
@@ -284,7 +299,7 @@ function main() {
         '\u2022 Horizontal, Vertical and Both averaging axes\n' + 
         '\u2022 Selected points within the tolerance are grouped and averaged together\n' +
         '\u2022 Handle directions keep their offset from the anchor\n' +
-        '\u2022 Round averaged coordinates to a grid step of artboard or global rulers\n' +
+        '\u2022 Round points coordinates to a grid step of artboard or global rulers\n' +
         '\u2022 Optional Join for clusters of two endpoints\n',
         { multiline: true });
     
@@ -371,6 +386,7 @@ function main() {
       }
     } catch (err) {}
     isUndo = false;
+    reselectPoints(allPoints);
   };
 
   // ==========================================
@@ -391,24 +407,39 @@ function main() {
       if (kd.keyName == 'Down' || kd.keyName == 'LeftBracket' || kd.keyName == 'Minus') {
         this.text = (typeof min !== 'undefined' && (num - step) < min) ? min : num - step;
         kd.preventDefault();
-        preview();
+        this.notify();
       }
       if (kd.keyName == 'Up' || kd.keyName == 'RightBracket' || kd.keyName == 'Equal' || kd.keyName == 'Plus') {
         this.text = (typeof max !== 'undefined' && (num + step) > max) ? max : num + step;
         kd.preventDefault();
-        preview();
+        this.notify();
       }
     });
   }
 
   /**
+   * Get the tolerance converted to document pixels
+   * @returns {number} Tolerance in px, scale-corrected
+   */
+  function getTolerancePx() {
+    var tolerance = strToAbsNum(etTolerance.text, 0);
+    return convertUnits(tolerance, CFG.units, 'px') / CFG.sf;
+  }
+
+  /**
+   * Recompute clusters from the cached original coordinates and refresh
+   * the group counter
+   */
+  function updateClusters() {
+    clusters = groupPointsByDist(workPoints, getTolerancePx());
+    lblGrpInfo.text = lblGrpInfo.text.replace(/\d+$/, clusters.length);
+  }
+
+  /**
    * Read the dialog state
-   * @returns {Object|null} {axis, join, tolerance}
+   * @returns {Object|null} {axis, join, roundStep, isAbRuler, progress}
    */
   function readSettings() {
-    var tolerance = strToAbsNum(etTolerance.text, 0);
-    tolerance = convertUnits(tolerance, CFG.units, 'px') / CFG.sf;
-
     var roundStep = 0;
     if (chkRound.value) {
       roundStep = strToAbsNum(etRound.text, 1);
@@ -422,7 +453,6 @@ function main() {
     return {
       axis: axis,
       join: chkJoin.value,
-      tolerance: tolerance,
       roundStep: roundStep,
       isAbRuler: chkUseAbCoord.value,
       progress: progressBar
@@ -440,12 +470,14 @@ function main() {
           app.undo();
         }
         var settings = readSettings();
-        applyAverage(workPoints, settings);
+        applyAverage(clusters, settings);
         doc.swatches.add().remove();
+        reselectPoints(workPoints);
         app.redraw();
         isUndo = true;
       } else if (isUndo) {
         app.undo();
+        reselectPoints(workPoints);
         app.redraw();
         isUndo = false;
       }
@@ -693,7 +725,10 @@ function getPointsFromPath(path) {
       if (i == 0) isStart = true;
       else if (i == last) isStart = false;
     }
-    results.push({ path: path, point: pp[i], isStart: isStart });
+    results.push({
+      path: path, point: pp[i], isStart: isStart,
+      x: pp[i].anchor[0], y: pp[i].anchor[1]
+    });
   }
 
   return results;
@@ -715,12 +750,12 @@ function filterPoints(points, isEndsOnly) {
 }
 
 /**
- * Average clustered endpoints
- * @param {Array} points - Entries for selected first/last points
- * @param {Object} settings - Settings: tolerance, axis, progress bar
+ * Average precomputed clusters of points
+ * @param {Array} clusters - Clusters of records: { point, x, y, ... }
+ * @param {Object} settings - Settings: axis, roundStep, progress bar
  * @returns {void}
  */
-function applyAverage(points, settings) {
+function applyAverage(clusters, settings) {
   var bar = settings.progress;
   var onProgress = function (value, max) {
     bar.maxvalue = Math.max(max, 1);
@@ -728,7 +763,6 @@ function applyAverage(points, settings) {
     bar.parent.update();
   };
 
-  var clusters = groupPointsByDist(points, settings.tolerance);
   for (var i = 0, len = clusters.length; i < len; i++) {
     averageCluster(clusters[i], settings.axis, settings.roundStep, settings.isAbRuler);
     onProgress(i + 1, len);
@@ -736,12 +770,13 @@ function applyAverage(points, settings) {
 }
 
 /**
- * Average clustered endpoints, then join path pairs per cluster
- * @param {Array} points - Entries for selected first/last points
- * @param {Object} settings - Settings: tolerance, axis, join, progress bar
+ * Average precomputed clusters, then join path pairs per cluster
+ * @param {Array} clusters - Precomputed clusters of records
+ * @param {Array} points - Flat list of all records, used by join bookkeeping
+ * @param {Object} settings - Settings: axis, roundStep, join, progress bar
  * @returns {void}
  */
-function applyAverageAndJoin(points, settings) {
+function applyAverageAndJoin(clusters, points, settings) {
   var bar = settings.progress;
   var onProgress = function (value, max) {
     bar.maxvalue = Math.max(max, 1);
@@ -749,7 +784,6 @@ function applyAverageAndJoin(points, settings) {
     bar.parent.update();
   };
 
-  var clusters = groupPointsByDist(points, settings.tolerance);
   for (var i = 0, len = clusters.length; i < len; i++) {
     averageCluster(clusters[i], settings.axis, settings.roundStep, settings.isAbRuler);
     onProgress(i + 1, len);
@@ -771,7 +805,7 @@ function applyAverageAndJoin(points, settings) {
  * Group points whose anchors are all within tolerance of each other
  * @param {Array} points - Entries for selected first/last points
  * @param {number} tolerance - Max distance between any two members
- * @returns {Array} clusters - Clusters of 2+ entries
+ * @returns {Array} clusters - Clusters of 1+ entries
  */
 function groupPointsByDist(points, tolerance) {
   var len = points.length;
@@ -785,15 +819,15 @@ function groupPointsByDist(points, tolerance) {
     var cluster = [points[i]];
     for (var j = i + 1; j < len; j++) {
       if (used[j]) continue;
-      var ax = points[j].point.anchor[0];
-      var ay = points[j].point.anchor[1];
+      var ax = points[j].x;
+      var ay = points[j].y;
       if (withinTolerance(cluster, ax, ay, tolerance)) {
         used[j] = true;
         cluster.push(points[j]);
       }
     }
 
-    if (cluster.length > 1) clusters.push(cluster);
+    clusters.push(cluster);
   }
 
   return clusters;
@@ -810,9 +844,8 @@ function groupPointsByDist(points, tolerance) {
 function withinTolerance(cluster, ax, ay, tolerance) {
   var tolSq = tolerance * tolerance;
   for (var i = 0, len = cluster.length; i < len; i++) {
-    var anchor = cluster[i].point.anchor;
-    var dx = anchor[0] - ax;
-    var dy = anchor[1] - ay;
+    var dx = cluster[i].x - ax;
+    var dy = cluster[i].y - ay;
     if ((dx * dx + dy * dy) > tolSq) return false;
   }
   return true;
@@ -1138,6 +1171,18 @@ function removeZeroPaths(points) {
         path.remove();
       }
     } catch (err) {}
+  }
+}
+
+/**
+ * Select specific points on the paths
+ * @param {Array} points - PathPoint objects
+ * @returns {void}
+ */
+function reselectPoints(points) {
+  app.selection = [];
+  for (var i = 0, len = points.length; i < len; i++) {
+    points[i].point.selected = PathPointSelection.ANCHORPOINT;
   }
 }
 
